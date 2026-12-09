@@ -1,154 +1,28 @@
-let currentTab = 'overview';
-let user = null;
-let profile = null;
-
-document.addEventListener('DOMContentLoaded', () => {
-  if (!checkAuth('teacher')) return;
-
-  user = getCurrentUser();
-  profile = getCurrentProfile() || {};
-
-  document.getElementById('userName').textContent = profile.name || user.email;
-  document.getElementById('userSub').textContent = `${profile.designation || 'Faculty Mentor'} · ${profile.department || 'Department'}`;
-
-  renderTab('overview');
+Shell.start({
+  role: 'teacher', subtitle: (p) => `${p.designation || 'Teacher'} · ${p.department || ''}`,
+  nav: [
+    { id: 'wellbeing', label: 'Wellbeing', icon: 'heart', title: 'Student wellbeing', sub: 'From daily check-ins', render: wellbeing },
+    { id: 'students', label: 'Students', icon: 'users', title: 'Students', render: students },
+    { id: 'notices', label: 'Notices', icon: 'bell', title: 'Notices', render: notices }
+  ]
 });
-
-function switchTeacherTab(tab) {
-  currentTab = tab;
-  ['Overview', 'Notes'].forEach(t => {
-    const key = t.toLowerCase();
-    const isAct = key === tab;
-    const rEl = document.getElementById(`nav${t}`);
-    const mEl = document.getElementById(`mNav${t}`);
-    if (rEl) rEl.classList.toggle('active', isAct);
-    if (mEl) mEl.classList.toggle('active', isAct);
-  });
-
-  renderTab(tab);
+async function wellbeing(root) {
+  const ch = (await apiFetch('/care/checkins')).checkins, moods = {};
+  ch.forEach((c) => { moods[c.mood] = (moods[c.mood] || 0) + 1; });
+  const concern = ch.filter((c) => ['low', 'unwell'].includes(c.mood));
+  root.innerHTML = `<div class="kpis"><div class="kpi"><b>${ch.length}</b><span>Check-ins</span></div><div class="kpi ${concern.length ? 'warn' : ''}"><b>${concern.length}</b><span>Need a closer look</span></div></div>
+  <div class="grid g23"><div class="card"><div class="card-h"><h2>Students who feel low or unwell</h2><button class="btn sm" onclick="flag()">${icon('alert')}Raise a concern</button></div>${concern.length ? wellbeingFeed(concern) : empty('No concerns right now', 'Check-ins that report low or unwell appear here.')}</div>
+  <div class="card"><div class="card-h"><h2>Class mood</h2></div>${donut(moods)}</div></div>`;
 }
-
-function renderTab(tab) {
-  const root = document.getElementById('contentRoot');
-  document.getElementById('pageTitle').textContent = tab === 'overview' ? 'Mentorship & Student Overview' : 'Wellness Check-in Feed';
-
-  if (tab === 'overview') {
-    root.innerHTML = `
-      <div class="card">
-        <div class="stat-grid">
-          <div><div class="stat-v">42</div><div class="stat-l">Assigned Students</div></div>
-          <div><div class="stat-v">3</div><div class="stat-l">Follow-ups Open</div></div>
-          <div><div class="stat-v">12</div><div class="stat-l">Check-ins Today</div></div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-head"><h2>Students Needing Health Follow-up</h2></div>
-        <div class="rows">
-          <div class="row-item">
-            <div>
-              <strong>Aditi Sharma</strong>
-              <div style="font-size:0.8rem;color:var(--muted)">Hostel B · Room 214 (Leg Sprain)</div>
-            </div>
-            <span class="badge-risk-med">Medium Attention</span>
-          </div>
-          <div class="row-item">
-            <div>
-              <strong>Rohit Kumar</strong>
-              <div style="font-size:0.8rem;color:var(--muted)">Hostel A · Room 108 (Fever Follow-up)</div>
-            </div>
-            <span class="badge-risk-low">Recovering</span>
-          </div>
-          <div class="row-item">
-            <div>
-              <strong>Sneha Gupta</strong>
-              <div style="font-size:0.8rem;color:var(--muted)">Hostel C · Room 302 (Needs Assistance)</div>
-            </div>
-            <span class="badge-risk-high">High Priority</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-head"><h2>Quick Actions</h2></div>
-        <div class="btn-row">
-          <button class="btn primary" onclick="openMessageStudentModal()">Message Student</button>
-          <button class="btn" onclick="openNotifyWardenModal()">Notify Warden</button>
-        </div>
-      </div>
-    `;
-  } else if (tab === 'notes') {
-    root.innerHTML = `
-      <div class="card">
-        <div class="card-head"><h2>Recent Student Daily Check-ins</h2></div>
-        <div class="rows">
-          <div class="row-item"><span>Aditi Sharma</span><span>😐 Still Unwell · Today 08:30 AM</span></div>
-          <div class="row-item"><span>Rohit Kumar</span><span>🙂 Better · Yesterday</span></div>
-          <div class="row-item"><span>Sneha Gupta</span><span>🚨 Needs Assistance · Today 09:15 AM</span></div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-head"><h2>Send Wellness Note</h2></div>
-        <div class="btn-row">
-          <button class="btn primary" onclick="openMessageStudentModal()">Send Wellness Note to Student</button>
-        </div>
-      </div>
-    `;
-  }
+async function students(root) {
+  const s = (await apiFetch('/profile/directory?role=student')).profiles;
+  root.innerHTML = `<div class="card">${table([{ h: 'Student', f: (x) => `<div class="cell-who">${avatar(x.name)}<div>${esc(x.name)}<span class="sub">${esc(x.rollNo)}</span></div></div>` }, { h: 'Course', f: (x) => esc(x.course) + ' · ' + esc(x.section) }, { h: 'Hostel', f: (x) => esc(x.hostelName) + ' ' + esc(x.roomNo) }, { h: '', f: (x) => `<button class="btn sm" onclick="flag('${esc(x.name)}')">Raise a concern</button>` }], s)}</div>`;
 }
-
-function openMessageStudentModal() {
-  showModal('Send Wellness Message to Student', `
-    <form onsubmit="handleSendWellnessMsg(event)">
-      <div class="field">
-        <label>Select Student</label>
-        <select id="studentSelect">
-          <option value="Aditi Sharma">Aditi Sharma (Hostel B, 214)</option>
-          <option value="Rohit Kumar">Rohit Kumar (Hostel A, 108)</option>
-          <option value="Sneha Gupta">Sneha Gupta (Hostel C, 302)</option>
-        </select>
-      </div>
-      <div class="field">
-        <label>Message Note</label>
-        <input type="text" id="msgContent" placeholder="e.g. Please update me on how your leg recovery is progressing." required>
-      </div>
-      <div class="btn-row">
-        <button type="button" class="btn" onclick="closeModal()">Cancel</button>
-        <button type="submit" class="btn primary">Send Message</button>
-      </div>
-    </form>
-  `);
+function flag(name = '') {
+  modal('Raise a concern', `<form onsubmit="sendFlag(event)"><div class="field"><label for="cn">Student</label><input id="cn" required value="${esc(name)}"></div><div class="field"><label for="cw">What have you noticed?</label><textarea id="cw" rows="3" required></textarea></div><p style="color:var(--muted);margin-top:0">Wardens and doctors see this as an urgent notice.</p><button class="btn pri" type="submit">Send to wardens and doctors</button></form>`);
 }
-
-function handleSendWellnessMsg(e) {
-  e.preventDefault();
-  const student = document.getElementById('studentSelect').value;
-  closeModal();
-  showToast(`Wellness message sent to ${student}!`, 'success');
-}
-
-function openNotifyWardenModal() {
-  showModal('Escalate Note to Warden', `
-    <form onsubmit="handleNotifyWarden(event)">
-      <div class="field">
-        <label>Student Name</label>
-        <input type="text" id="escStudent" value="Sneha Gupta (Room 302)" required>
-      </div>
-      <div class="field">
-        <label>Reason / Concern</label>
-        <input type="text" id="escReason" placeholder="e.g. Student reported high fever during morning check-in." required>
-      </div>
-      <div class="btn-row">
-        <button type="button" class="btn" onclick="closeModal()">Cancel</button>
-        <button type="submit" class="btn primary">Send to Warden</button>
-      </div>
-    </form>
-  `);
-}
-
-function handleNotifyWarden(e) {
-  e.preventDefault();
-  closeModal();
-  showToast('Escalation alert sent to Hostel Warden!', 'info');
+async function sendFlag(e) { e.preventDefault(); try { await post('/care/notices', { title: 'Concern: ' + $('#cn').value, body: $('#cw').value, urgent: true, audience: 'staff' }); closeModal(); toast('Concern sent', 'success'); } catch (er) { toast(er.message, 'error'); } }
+async function notices(root) {
+  const n = (await apiFetch('/care/notices')).notices;
+  root.innerHTML = `<div class="card"><div class="card-h"><h2>Notices</h2><button class="btn pri sm" onclick="noticeForm(()=>Shell.refresh())">${icon('plus')}New notice</button></div>${noticeList(n)}</div>`;
 }

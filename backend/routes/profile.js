@@ -20,7 +20,9 @@ router.put('/', (req, res) => {
   const idx = db.profiles.findIndex((p) => p.userId === req.user.id);
   if (idx === -1) return res.status(404).json({ error: 'Profile not found.' });
 
-  const updated = { ...db.profiles[idx], ...pickProfileFields(req.user.role, req.body) };
+  const picked = pickProfileFields(req.user.role, req.body);
+  const sent = Object.fromEntries(Object.entries(picked).filter(([k]) => typeof (req.body || {})[k] === 'string')); // only what was sent
+  const updated = { ...db.profiles[idx], ...sent };
   db.profiles[idx] = updated;
   saveDB(db);
   res.json({ profile: updated });

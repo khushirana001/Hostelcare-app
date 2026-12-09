@@ -1,381 +1,244 @@
-let currentTab = 'home';
-let user = null;
-let profile = null;
-let studentCoords = { lat: 28.5450, lng: 77.1926 }; // Campus default coordinates
-let studentMapInstance = null;
-let studentMarker = null;
+const CLAIM_FLOW = ['submitted', 'documents_verified', 'pre_authorization', 'under_review', 'approved', 'settled'];
+let sMap, dMap, dLayer, dLoc = null, _docs = [], dSeq = 0;
+const dPlacesCache = {};
+const fmtDist = (k) => (k < 1 ? Math.round(k * 1000) + ' m' : k.toFixed(1) + ' km');
 
-document.addEventListener('DOMContentLoaded', () => {
-  if (!checkAuth('student')) return;
-
-  user = getCurrentUser();
-  profile = getCurrentProfile() || {};
-
-  document.getElementById('userName').textContent = profile.name || user.email;
-  document.getElementById('userSub').textContent = `${profile.hostelName || 'Hostel B'} · Room ${profile.roomNo || '214'}`;
-
-  renderTab('home');
+Shell.start({
+  role: 'student', subtitle: (p) => `${p.hostelName || 'Hostel'} · Room ${p.roomNo || '—'}`,
+  nav: [
+    { id: 'home', label: 'Home', icon: 'home', title: 'Home', render: home },
+    { id: 'health', label: 'Health', icon: 'heart', title: 'Health & wellbeing', sub: 'Check-ins and doctor visits', render: health },
+    { id: 'doctors', label: 'Doctors', icon: 'stetho', title: 'Doctors near you', sub: 'Nearest available doctors and clinics', render: doctorsPage },
+    { id: 'requests', label: 'Requests', icon: 'clip', title: 'Requests to your warden', render: requests },
+    { id: 'insurance', label: 'Insurance', short: 'Cover', icon: 'shield', title: 'Insurance & claims', render: insurance }
+  ]
 });
 
-function switchStudentTab(tab) {
-  currentTab = tab;
-  ['Home', 'Health', 'Insurance', 'Claims'].forEach(t => {
-    const key = t.toLowerCase();
-    const isAct = key === tab;
-    const rEl = document.getElementById(`nav${t}`);
-    const mEl = document.getElementById(`mNav${t}`);
-    if (rEl) rEl.classList.toggle('active', isAct);
-    if (mEl) mEl.classList.toggle('active', isAct);
-  });
-
-  renderTab(tab);
-}
-
-function renderTab(tab) {
-  const root = document.getElementById('contentRoot');
-  const titles = { home: 'Home', health: 'Health Profile', insurance: 'Insurance Policy', claims: 'Claims Progress' };
-  document.getElementById('pageTitle').textContent = titles[tab] || 'Dashboard';
-
-  if (tab === 'home') {
-    root.innerHTML = `
-      <div class="sos-card">
-        <button class="sos-btn" onclick="triggerStudentSOS(this)">SEND<br>SOS</button>
-        <div class="sos-copy">
-          <strong>In an emergency, press SOS</strong>
-          <span>Warden, medical team, and security are alerted instantly with your room location and live GPS coordinates.</span>
-        </div>
-      </div>
-
-      <!-- LIVE LOCATION TRACKING MAP CARD -->
-      <div class="card card-accent-top">
-        <div class="map-head-row">
-          <div>
-            <h2 style="font-size:1.08rem;font-weight:800;color:var(--navy);margin-bottom:2px">📍 Live Campus Map & GPS Tracking</h2>
-            <span style="font-size:0.82rem;color:var(--muted)">Auto-routes campus emergency responders to your exact coordinates</span>
-          </div>
-          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-            <span class="gps-badge">
-              <span class="pulsing-dot"></span>
-              <span id="gpsStatusText">GPS: 28.5450° N, 77.1926° E</span>
-            </span>
-            <button class="btn-sm" onclick="detectStudentGPS()">📍 Detect My Location</button>
-          </div>
-        </div>
-        <div id="studentMap" class="map-canvas"></div>
-      </div>
-
-      <div class="card">
-        <div class="card-head">
-          <h2>Insurance Status</h2>
-          <span class="status-pill active">Active</span>
-        </div>
-        <div class="kv-grid">
-          <div class="kv"><span class="label">Member ID</span><span class="value">HC123456</span></div>
-          <div class="kv"><span class="label">Valid Until</span><span class="value">31 Jul 2027</span></div>
-        </div>
-        <div class="btn-row">
-          <button class="btn" onclick="openCoverageModal()">View Coverage</button>
-          <button class="btn primary" onclick="switchStudentTab('claims')">Track Claim</button>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-head">
-          <h2>How are you feeling today?</h2>
-        </div>
-        <div class="checkin-row">
-          <button onclick="submitCheckin(this, 'Better')">🙂 Better</button>
-          <button onclick="submitCheckin(this, 'Still Unwell')">😐 Still Unwell</button>
-          <button onclick="submitCheckin(this, 'Need Help')">🚨 Need Help</button>
-        </div>
-      </div>
-    `;
-
-    setTimeout(initStudentMap, 200);
-
-  } else if (tab === 'health') {
-    root.innerHTML = `
-      <div class="card">
-        <div class="card-head"><h2>Basic Health Information</h2></div>
-        <div class="rows">
-          <div class="row-item"><span>Blood Group</span><span>O+</span></div>
-          <div class="row-item"><span>Known Allergies</span><span>Penicillin</span></div>
-          <div class="row-item"><span>Ongoing Medication</span><span>None reported</span></div>
-          <div class="row-item"><span>Emergency Contact</span><span>Mother · +91 98765 43210</span></div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-head"><h2>Recent Medical Incidents</h2></div>
-        <div class="rows">
-          <div class="row-item"><span>14 Aug 2026 — Minor sprain</span><span style="color:var(--green)">Resolved</span></div>
-          <div class="row-item"><span>02 Mar 2026 — Fever check</span><span style="color:var(--green)">Resolved</span></div>
-        </div>
-      </div>
-    `;
-  } else if (tab === 'insurance') {
-    root.innerHTML = `
-      <div class="card">
-        <div class="card-head">
-          <h2>Policy Details</h2>
-          <span class="status-pill active">Active</span>
-        </div>
-        <div class="kv-grid">
-          <div class="kv"><span class="label">Provider</span><span class="value">CampusCare TPA</span></div>
-          <div class="kv"><span class="label">Member ID</span><span class="value">HC123456</span></div>
-          <div class="kv"><span class="label">Valid From</span><span class="value">01 Aug 2026</span></div>
-          <div class="kv"><span class="label">Valid Until</span><span class="value">31 Jul 2027</span></div>
-        </div>
-        <div class="btn-row">
-          <button class="btn" onclick="openCoverageModal()">Download Policy</button>
-          <button class="btn primary" onclick="openCardModal()">Digital Member Card</button>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-head"><h2>Network Hospitals Nearby</h2></div>
-        <div class="rows">
-          <div class="row-item"><span>City General Hospital · 1.2 km</span><span style="color:var(--green)">In Network</span></div>
-          <div class="row-item"><span>St. Mary's Care · 3.8 km</span><span style="color:var(--muted)">Out of Network</span></div>
-        </div>
-      </div>
-    `;
-  } else if (tab === 'claims') {
-    root.innerHTML = `
-      <div class="card">
-        <div class="card-head">
-          <h2>Active Claim: CLM-2026-00128</h2>
-          <span class="status-pill review">Under Review</span>
-        </div>
-        <div class="kv-grid">
-          <div class="kv"><span class="label">Hospital</span><span class="value">City General Hospital</span></div>
-          <div class="kv"><span class="label">Last Updated</span><span class="value">Today, 04:30 AM</span></div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-head"><h2>Progress Timeline</h2></div>
-        <ul class="timeline">
-          <li class="done"><span class="t-label">Claim Submitted</span><span class="t-sub">02:51 AM</span></li>
-          <li class="done"><span class="t-label">Documents Verified</span><span class="t-sub">03:20 AM</span></li>
-          <li class="done"><span class="t-label">Pre-authorization</span><span class="t-sub">03:45 AM</span></li>
-          <li class="current"><span class="t-label">Under Review</span><span class="t-sub">Insurer/TPA reviewing your case</span></li>
-          <li><span class="t-label">Approval / Settlement</span></li>
-        </ul>
-      </div>
-
-      <div class="card">
-        <div class="card-head">
-          <h2 id="docCardTitle">Documents (4 of 5 Uploaded)</h2>
-          <span class="status-pill review" id="docProgressPill">80% Complete</span>
-        </div>
-        <div class="progress-track"><div class="progress-fill" id="docProgressFill" style="width:80%"></div></div>
-        <div class="rows">
-          <div class="row-item"><span>Student ID</span><span style="color:var(--green)">Uploaded</span></div>
-          <div class="row-item"><span>Policy Details</span><span style="color:var(--green)">Uploaded</span></div>
-          <div class="row-item"><span>Hospital Admission</span><span style="color:var(--green)">Uploaded</span></div>
-          <div class="row-item"><span>Medical Report</span><span style="color:var(--green)">Uploaded</span></div>
-          <div class="row-item"><span>Final Bill</span><span id="finalBillStatus" style="color:var(--amber)">Awaiting Upload</span></div>
-        </div>
-        <div class="btn-row">
-          <button class="btn primary" onclick="openUploadBillModal()">Upload Final Bill</button>
-        </div>
-      </div>
-    `;
-  }
-}
-
-function initStudentMap() {
-  const mapEl = document.getElementById('studentMap');
-  if (!mapEl || typeof L === 'undefined') return;
-
-  if (studentMapInstance) {
-    studentMapInstance.remove();
-    studentMapInstance = null;
-  }
-
-  studentMapInstance = L.map('studentMap').setView([studentCoords.lat, studentCoords.lng], 16);
-
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '&copy; OpenStreetMap contributors',
-    maxZoom: 19
-  }).addTo(studentMapInstance);
-
-  // Student pin
-  studentMarker = L.marker([studentCoords.lat, studentCoords.lng])
-    .addTo(studentMapInstance)
-    .bindPopup(`<b>📍 Your Location</b><br>${profile.hostelName || 'Hostel B'}, Room ${profile.roomNo || '214'}`)
-    .openPopup();
-
-  // Warden Post pin
-  const wardenCoords = [studentCoords.lat + 0.0012, studentCoords.lng + 0.0015];
-  L.marker(wardenCoords)
-    .addTo(studentMapInstance)
-    .bindPopup('<b>🛡️ Warden Post (Block B)</b><br>Campus Security & Responder Station (150m)');
-
-  // Campus Wellness Clinic pin
-  const clinicCoords = [studentCoords.lat - 0.0018, studentCoords.lng + 0.0022];
-  L.marker(clinicCoords)
-    .addTo(studentMapInstance)
-    .bindPopup('<b>🏥 Campus Medical Clinic</b><br>Dr. Meera Joshi (250m)');
-
-  // Polyline path connecting responder to student
-  const routePoints = [
-    wardenCoords,
-    [studentCoords.lat + 0.0006, studentCoords.lng + 0.0008],
-    [studentCoords.lat, studentCoords.lng]
-  ];
-
-  L.polyline(routePoints, {
-    color: '#D8483A',
-    weight: 4,
-    dashArray: '8, 8',
-    opacity: 0.8
-  }).addTo(studentMapInstance);
-}
-
-function detectStudentGPS() {
-  if (!navigator.geolocation) {
-    showToast('Geolocation is not supported by your browser.', 'error');
-    return;
-  }
-
-  showToast('Detecting GPS location...', 'info');
-
-  navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      studentCoords = {
-        lat: parseFloat(pos.coords.latitude.toFixed(5)),
-        lng: parseFloat(pos.coords.longitude.toFixed(5))
-      };
-
-      const statusEl = document.getElementById('gpsStatusText');
-      if (statusEl) {
-        statusEl.textContent = `GPS: ${studentCoords.lat}° N, ${studentCoords.lng}° E`;
-      }
-
-      if (studentMapInstance && studentMarker) {
-        studentMapInstance.setView([studentCoords.lat, studentCoords.lng], 16);
-        studentMarker.setLatLng([studentCoords.lat, studentCoords.lng])
-          .bindPopup(`<b>📍 Live GPS Location Detected</b><br>Lat: ${studentCoords.lat}, Lng: ${studentCoords.lng}`)
-          .openPopup();
-      }
-
-      showToast(`Location detected: ${studentCoords.lat}, ${studentCoords.lng}`, 'success');
-    },
-    (err) => {
-      console.warn('Geolocation warning:', err.message);
-      showToast('GPS unavailable: Defaulted to campus hostel coordinates.', 'info');
-    },
-    { enableHighAccuracy: true, timeout: 6000 }
-  );
-}
-
-async function triggerStudentSOS(btnEl) {
-  btnEl.disabled = true;
-  btnEl.innerHTML = 'ALERTING...';
-
-  try {
-    const res = await apiFetch('/emergency', {
-      method: 'POST',
-      body: JSON.stringify({
-        type: 'Medical Emergency',
-        description: 'Student requested emergency assistance from room',
-        coordinates: studentCoords
-      })
-    });
-
-    showToast(`🚨 SOS ALERT SENT! Live GPS coordinates (${studentCoords.lat}, ${studentCoords.lng}) transmitted to Responders.`, 'error');
-    btnEl.style.background = 'var(--green)';
-    btnEl.style.color = '#fff';
-    btnEl.innerHTML = 'ALERT<br>SENT';
-
-    setTimeout(() => {
-      btnEl.disabled = false;
-      btnEl.style.background = '#fff';
-      btnEl.style.color = 'var(--sos-dark)';
-      btnEl.innerHTML = 'SEND<br>SOS';
-    }, 4000);
-  } catch (err) {
-    showToast(`SOS Error: ${err.message}`, 'error');
-    btnEl.disabled = false;
-    btnEl.innerHTML = 'SEND<br>SOS';
-  }
-}
-
-function submitCheckin(btnEl, mood) {
-  const parent = btnEl.parentElement;
-  parent.querySelectorAll('button').forEach(b => b.classList.remove('picked'));
-  btnEl.classList.add('picked');
-  showToast(`Wellness check-in recorded: ${mood}`, 'success');
-}
-
-function openCoverageModal() {
-  showModal('Policy Coverage Summary', `
-    <div style="line-height:1.6;font-size:0.9rem">
-      <p><strong>Provider:</strong> CampusCare TPA</p>
-      <p><strong>Coverage Limit:</strong> ₹1,50,000 / year</p>
-      <p><strong>Inclusions:</strong> Emergency Room, In-patient Admission, Surgical Procedures, Ambulance Escort.</p>
-      <p style="margin-top:12px;color:var(--muted)">Policy Copy reference: #HC-POL-2026-98A</p>
-      <div class="btn-row" style="margin-top:18px">
-        <button class="btn primary" onclick="closeModal()">Close</button>
-      </div>
+async function home(root) {
+  const p = Shell.profile;
+  const [ch, ap, nd, ct] = await Promise.all([apiFetch('/care/checkins'), apiFetch('/care/appointments'), apiFetch('/doctors?availableOnly=1&limit=1').catch(() => ({ doctors: [] })), apiFetch('/care/contacts').catch(() => null)]);
+  if (ct) localStorage.setItem('hc_amb', ct.ambulance.phone); // remembered so the offline banner can still show it
+  const near = nd.doctors[0];
+  const active = localStorage.getItem('hc_active_sos') || null; // stored as the plain alert id
+  let live = null;
+  if (active) { try { live = (await apiFetch('/emergency/' + active)).emergency; if (live.status === 'resolved') { localStorage.removeItem('hc_active_sos'); live = null; } } catch (e) { localStorage.removeItem('hc_active_sos'); } }
+  const today = ch.checkins.find((c) => new Date(c.at).toDateString() === new Date().toDateString());
+  const nextApt = ap.appointments.find((a) => a.status === 'confirmed');
+  root.innerHTML = `
+    <div class="hello"><h2>Hi ${esc((p.name || '').split(' ')[0] || 'there')}</h2><p>${today ? 'You checked in today. Stay well.' : 'How are you feeling today?'}</p></div>
+    <div class="sos-card"><div class="sos-wrap"><button class="sos-btn" id="sos" aria-label="Send SOS. Hold for one second.">SOS</button></div>
+      <div><h2>Need help right now?</h2><p>Hold the button for one second. Your warden and doctor get your room, floor and live location.</p></div></div>
+    ${live ? `<div class="card" style="border-color:var(--sos)"><div class="card-h"><h2>Your alert is active</h2>${pill(live.status)}</div>${timeline(live.timeline)}
+      <p style="color:var(--muted);margin:0">Stay where you are if it is safe. Help is being arranged. This page updates by itself.</p>
+      <div class="row" style="margin-top:14px">${ct && ct.warden && ct.warden.phone ? `<a class="btn call sm" href="tel:${esc(telOf(ct.warden.phone))}">${icon('phone')}Call warden</a>` : ''}<a class="btn call sm" href="tel:${esc(telOf(ct ? ct.ambulance.phone : '112'))}">${icon('phone')}Call ${esc(ct ? ct.ambulance.phone : '112')}</a><button class="btn sm" onclick="cancelSOS('${live.id}')">${icon('check')}I am safe, cancel alert</button></div></div>` : ''}
+    ${callCard(ct)}
+    <div class="grid g2" style="margin-top:18px">
+      <div class="card"><div class="card-h"><h2>Daily check-in</h2></div>
+        ${today ? `<p style="margin:0">${MOODS[today.mood]} You said <b>${esc(today.mood)}</b> ${ago(today.at)}.</p>` : `<div class="mood">${Object.entries(MOODS).map(([k, e]) => `<button onclick="checkin('${k}')"><span>${e}</span>${label(k)}</button>`).join('')}</div>`}</div>
+      <div class="card"><div class="card-h"><h2>Next doctor visit</h2></div>
+        ${nextApt ? `<p style="margin:0"><b>${esc(nextApt.slot || 'Time to be confirmed')}</b><br>${esc(nextApt.doctor || 'Campus doctor')} · ${esc(nextApt.reason)}</p>` : `<p style="margin:0 0 12px;color:var(--muted)">Nothing booked.</p><button class="btn" onclick="bookApt()">${icon('cal')}Book an appointment</button>`}</div>
     </div>
-  `);
+    ${near ? `<div class="card"><div class="card-h"><h2>Nearest available doctor</h2><button class="btn sm" onclick="Shell.go('doctors')">See all doctors</button></div>${docCard(near, true)}</div>` : ''}
+    <div class="card"><div class="card-h"><h2>Where help comes from</h2><p>Your hostel and the nearest medical centre.</p></div><div class="map" id="map"></div></div>`;
+  bindSOS();
+  drawMap(p);
 }
 
-function openCardModal() {
-  showModal('Digital Insurance Card', `
-    <div style="background:var(--navy);color:#fff;padding:20px;border-radius:16px">
-      <div style="font-weight:800;font-size:1.1rem;margin-bottom:12px">CampusCare Student Shield</div>
-      <p><strong>Name:</strong> ${profile.name || user.email}</p>
-      <p><strong>Member ID:</strong> HC123456</p>
-      <p><strong>Hostel / Room:</strong> ${profile.hostelName || 'Hostel B'} - ${profile.roomNo || '214'}</p>
-      <p style="margin-top:10px;font-size:0.8rem;opacity:0.8">Toll Free 24x7 Helpline: 1800-420-9999</p>
-    </div>
-    <div class="btn-row" style="margin-top:16px">
-      <button class="btn primary" onclick="closeModal()">Close Card</button>
-    </div>
-  `);
+function drawMap(p) {
+  if (!window.L) return $('#map').outerHTML = empty('Map unavailable offline');
+  const c = [28.545, 77.1926];
+  if (sMap) sMap.remove();
+  sMap = L.map('map', { scrollWheelZoom: false }).setView(c, 16);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap contributors', maxZoom: 19 }).addTo(sMap);
+  const me = L.marker(c).addTo(sMap).bindPopup(`<b>You</b><br>${esc(p.hostelName || '')}, Room ${esc(p.roomNo || '')}`).openPopup();
+  L.marker([c[0] + .0012, c[1] + .0015]).addTo(sMap).bindPopup('<b>Warden post</b>');
+  L.marker([c[0] - .0018, c[1] + .0022]).addTo(sMap).bindPopup('<b>Campus medical centre</b>');
+  window.sGps = (lat, lng) => { me.setLatLng([lat, lng]); sMap.setView([lat, lng], 17, { animate: false }); };
 }
 
-function openUploadBillModal() {
-  showModal('Upload Final Hospital Bill', `
-    <form onsubmit="handleBillSubmit(event)">
-      <div class="field">
-        <label>Select Document File (PDF / Image)</label>
-        <input type="file" id="billFileInput" required>
-      </div>
-      <div class="field">
-        <label>Amount (₹)</label>
-        <input type="number" id="billAmountInput" placeholder="e.g. 12500" required>
-      </div>
-      <div class="btn-row">
-        <button type="button" class="btn" onclick="closeModal()">Cancel</button>
-        <button type="submit" class="btn primary">Upload & Attach</button>
-      </div>
-    </form>
-  `);
+function bindSOS() {
+  const b = $('#sos'); let t;
+  const start = (e) => { e.preventDefault(); b.classList.add('hold'); t = setTimeout(fire, 1000); };
+  const stop = () => { clearTimeout(t); b.classList.remove('hold'); };
+  ['mousedown', 'touchstart'].forEach((v) => b.addEventListener(v, start));
+  ['mouseup', 'mouseleave', 'touchend', 'touchcancel'].forEach((v) => b.addEventListener(v, stop));
+  b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); modal('Send SOS?', `<p>This alerts your warden and doctor immediately.</p><div class="row"><button class="btn dan" onclick="closeModal();fire()">Send SOS</button><button class="btn" onclick="closeModal()">Cancel</button></div>`); } });
 }
-
-function handleBillSubmit(e) {
+async function fire() {
+  $('#sos').classList.remove('hold');
+  const send = async (coordinates) => {
+    const noMed = !(Shell.profile.bloodGroup || Shell.profile.allergies || Shell.profile.emergencyContactPhone);
+    modal('What is happening?', `<form onsubmit="sendSOS(event)"><div class="field"><label for="st">Type</label><select id="st"><option>Injury</option><option>Illness</option><option>Mental health</option><option>Fire or safety</option><option>Other</option></select></div>
+      <div class="field"><label for="sd">Describe it (optional)</label><textarea id="sd" rows="3" placeholder="e.g. I fell and cannot stand"></textarea></div>
+      <p style="margin:0 0 12px;font-size:.88rem;color:${coordinates ? 'var(--green)' : 'var(--muted)'}">${icon('pin')} ${coordinates ? 'Your live location will be sent.' : 'Location unavailable. Your hostel and room will be sent.'}</p>
+      ${noMed ? `<p style="margin:0 0 12px;font-size:.85rem;color:var(--muted)">Tip: add your blood group and allergies in <a href="#account" onclick="closeModal()">Account</a> so responders see them.</p>` : ''}
+      <div class="row"><button class="btn dan" type="submit">Send SOS now</button><a class="btn call" href="tel:${esc(telOf(localStorage.getItem('hc_amb') || '112'))}">${icon('phone')}Call ${esc(localStorage.getItem('hc_amb') || '112')}</a></div></form>`);
+    window._coords = coordinates;
+  };
+  if (navigator.geolocation) navigator.geolocation.getCurrentPosition((g) => { const c = { lat: g.coords.latitude, lng: g.coords.longitude }; window.sGps && sGps(c.lat, c.lng); send(c); }, () => send(null), { timeout: 4000 });
+  else send(null);
+}
+async function sendSOS(e) {
   e.preventDefault();
-  closeModal();
-  showToast('Final Hospital Bill uploaded successfully! All documents complete.', 'success');
-  const statusEl = document.getElementById('finalBillStatus');
-  if (statusEl) {
-    statusEl.textContent = 'Uploaded';
-    statusEl.style.color = 'var(--green)';
-  }
-  const fillEl = document.getElementById('docProgressFill');
-  if (fillEl) fillEl.style.width = '100%';
-
-  const titleEl = document.getElementById('docCardTitle');
-  if (titleEl) titleEl.textContent = 'Documents (5 of 5 Uploaded)';
-
-  const pillEl = document.getElementById('docProgressPill');
-  if (pillEl) {
-    pillEl.textContent = '100% Complete';
-    pillEl.className = 'status-pill active';
-  }
+  try {
+    const r = await post('/emergency', { type: $('#st').value, description: $('#sd').value, coordinates: window._coords });
+    localStorage.setItem('hc_active_sos', r.emergency.id); closeModal(); toast('SOS sent. Help is on the way.', 'success'); Shell.refresh();
+  } catch (er) { toast(er.message, 'error'); }
 }
+function callCard(ct) {
+  if (!ct) return '';
+  const row = (who, name, phone, sub) => `<div class="call-row"><div class="grow"><b>${esc(who)}</b><small>${esc([name, sub].filter(Boolean).join(' · '))}</small></div>${phone ? `<a class="btn call sm" href="tel:${esc(telOf(phone))}" aria-label="Call ${esc(who)}">${icon('phone')}Call</a>` : '<small>No number saved</small>'}</div>`;
+  return `<div class="card"><div class="card-h"><h2>Who to call</h2><p>One tap to call</p></div>
+    ${row('Ambulance and emergency', ct.ambulance.phone, ct.ambulance.phone)}
+    ${ct.warden ? row('Your warden', ct.warden.name, ct.warden.phone, ct.warden.hostelName) : ''}
+    ${ct.doctor ? row('Campus doctor', ct.doctor.name, ct.doctor.phone, ct.doctor.hospital) : ''}
+    ${ct.personal ? row('My emergency contact', ct.personal.name, ct.personal.phone) : `<div class="call-row"><div class="grow"><b>My emergency contact</b><small>Not added yet</small></div><a class="btn sm" href="#account" onclick="Shell.go('account')">Add</a></div>`}</div>`;
+}
+function cancelSOS(id) {
+  modal('Mark yourself safe?', `<p style="margin-top:0">Your warden and doctor will be told that you are okay and this alert will close.</p><div class="row"><button class="btn pri" onclick="doCancelSOS('${id}')">Yes, I am safe</button><button class="btn" onclick="closeModal()">Keep alert open</button></div>`);
+}
+async function doCancelSOS(id) { try { await post('/emergency/' + id + '/cancel', {}); localStorage.removeItem('hc_active_sos'); closeModal(); toast('Glad you are okay. Alert closed.', 'success'); Shell.refresh(); } catch (e) { toast(e.message, 'error'); } }
+async function checkin(mood) { try { await post('/care/checkins', { mood }); toast('Check-in saved', 'success'); Shell.refresh(); } catch (e) { toast(e.message, 'error'); } }
+
+async function health(root) {
+  const [ch, ap] = await Promise.all([apiFetch('/care/checkins'), apiFetch('/care/appointments')]);
+  const moods = {}; ch.checkins.forEach((c) => { moods[c.mood] = (moods[c.mood] || 0) + 1; });
+  root.innerHTML = `<div class="grid g2">
+    <div class="card"><div class="card-h"><h2>Your mood so far</h2><p>${ch.checkins.length} check-ins</p></div>${donut(moods)}</div>
+    <div class="card"><div class="card-h"><h2>Recent check-ins</h2></div><div class="list">${ch.checkins.slice(0, 6).map((c) => `<div><span style="font-size:1.4rem">${MOODS[c.mood]}</span><div class="grow">${label(c.mood)}</div><small>${ago(c.at)}</small></div>`).join('') || empty('No check-ins yet', 'Check in from Home to start your record.')}</div></div></div>
+    <div class="card"><div class="card-h"><h2>Doctor appointments</h2><button class="btn pri sm" onclick="bookApt()">${icon('plus')}Book</button></div>
+    ${table([{ h: 'Reason', f: (a) => esc(a.reason) }, { h: 'Requested', f: (a) => ago(a.at) }, { h: 'Slot', f: (a) => esc(a.slot || '—') }, { h: 'Status', f: (a) => pill(a.status) }], ap.appointments)}</div>`;
+}
+function bookApt() {
+  modal('Book a doctor visit', `<form onsubmit="saveApt(event)"><div class="field"><label for="ar">Reason</label><textarea id="ar" rows="3" required placeholder="Fever since last night"></textarea></div>
+    <div class="field"><label for="at">Preferred time</label><input id="at" placeholder="Tomorrow morning"></div><button class="btn pri" type="submit">Request appointment</button></form>`);
+}
+async function saveApt(e) { e.preventDefault(); try { await post('/care/appointments', { reason: $('#ar').value, preferredTime: $('#at').value }); closeModal(); toast('Request sent to the doctor', 'success'); Shell.refresh(); } catch (er) { toast(er.message, 'error'); } }
+
+async function requests(root) {
+  const r = await apiFetch('/care/requests');
+  root.innerHTML = `<div class="card"><div class="card-h"><h2>Ask your warden</h2><p>Escorts, medical leave and late-night outpasses.</p></div>
+    <div class="row">${['Hospital escort', 'Medical leave', 'Late-night outpass'].map((k) => `<button class="btn" onclick="newReq('${k}')">${icon('plus')}${k}</button>`).join('')}</div></div>
+    <div class="card"><div class="card-h"><h2>Your requests</h2></div>${table([{ h: 'Type', f: (x) => `<b>${esc(x.kind)}</b><span class="sub">${esc(x.details)}</span>` }, { h: 'Sent', f: (x) => ago(x.at) }, { h: 'Decision', f: (x) => pill(x.status) + (x.decidedBy ? `<span class="sub">${esc(x.decidedBy)}</span>` : '') }], r.requests)}</div>`;
+}
+function newReq(kind) {
+  window._k = kind;
+  modal(kind, `<form onsubmit="saveReq(event)"><div class="field"><label for="rd">Details</label><textarea id="rd" rows="3" required placeholder="${kind === 'Medical leave' ? 'Dates and reason' : kind === 'Hospital escort' ? 'Which hospital and when' : 'Where you are going and return time'}"></textarea></div><button class="btn pri" type="submit">Send request</button></form>`);
+}
+async function saveReq(e) { e.preventDefault(); try { await post('/care/requests', { kind: window._k, details: $('#rd').value }); closeModal(); toast('Request sent', 'success'); Shell.refresh(); } catch (er) { toast(er.message, 'error'); } }
+
+async function insurance(root) {
+  const [pol, hos, cl] = await Promise.all([apiFetch('/insurance/policy').catch(() => null), apiFetch('/insurance/hospitals'), apiFetch('/claims')]);
+  window._hos = hos.hospitals;
+  const p = Shell.profile;
+  root.innerHTML = `<div class="grid g2">
+    <div>${pol ? `<div class="policy-card"><div class="row" style="justify-content:space-between"><b>${esc(pol.policy.provider)}</b>${pill(pol.policy.status)}</div><div><small>Member ID</small><br><b>${esc(pol.policy.memberId)}</b></div><small>${esc(p.name)} · valid until ${esc(pol.policy.validUntil || '—')}</small></div>`
+      : `<div class="card">${empty('Not enrolled yet', 'The college administrator adds your policy. Ask the admin office if this takes long.')}</div>`}</div>
+    <div class="card"><div class="card-h"><h2>Network hospitals</h2></div><div class="list">${hos.hospitals.map((h) => `<div><div class="grow"><b>${esc(h.name)}</b><small>${h.distanceKm} km from campus</small></div>${h.network ? pill('active').replace('Active', 'In network') : '<span class="pill warn">Out of network</span>'}</div>`).join('')}</div></div></div>
+    <div class="card"><div class="card-h"><h2>Your claims</h2><button class="btn pri sm" onclick="newClaim()">${icon('plus')}New claim</button></div>
+    ${cl.claims.length ? cl.claims.map(claimCard).join('') : empty('No claims', 'Start a claim after a hospital visit and upload your documents here.')}</div>`;
+}
+function claimCard(c) {
+  const idx = Math.max(CLAIM_FLOW.indexOf(c.status), 0), up = c.documents.filter((d) => d.uploaded).length;
+  return `<div style="padding:14px 0;border-bottom:1px solid var(--line)"><div class="row"><b style="flex:1">${esc(c.hospitalName)}</b>${pill(c.status)}</div><small style="color:var(--muted)">${esc(c.description || '')}</small>
+    <div class="steps" aria-label="Progress">${CLAIM_FLOW.map((_, i) => `<i class="${i <= idx ? 'on' : ''}"></i>`).join('')}</div>
+    <div class="row" style="margin-top:8px">${c.documents.map((d) => d.uploaded ? `<span class="pill ok">${icon('check')} ${esc(d.type)}</span>` : `<button class="btn sm" onclick="upDoc('${c.id}','${esc(d.type)}')">Upload ${esc(d.type)}</button>`).join('')}</div><small style="color:var(--muted)">${up} of ${c.documents.length} documents</small></div>`;
+}
+async function upDoc(id, type) { try { await post(`/claims/${id}/documents`, { type }); toast(type + ' uploaded', 'success'); Shell.refresh(); } catch (e) { toast(e.message, 'error'); } }
+function newClaim() {
+  modal('Start a claim', `<form onsubmit="saveClaim(event)"><div class="field"><label for="ch">Hospital</label><select id="ch">${(window._hos || []).map((h) => `<option value="${esc(h.id)}">${esc(h.name)}</option>`).join('')}</select></div>
+    <div class="field"><label for="cd">What happened?</label><textarea id="cd" rows="3" required></textarea></div><button class="btn pri" type="submit">Submit claim</button></form>`);
+}
+async function saveClaim(e) { e.preventDefault(); try { await post('/claims', { hospitalId: $('#ch').value, description: $('#cd').value }); closeModal(); toast('Claim submitted', 'success'); Shell.refresh(); } catch (er) { toast(er.message, 'error'); } }
+
+
+/* ---------- Doctors near you ---------- */
+function docCard(d, compact) {
+  const tel = d.phone ? `<a class="btn sm" href="tel:${esc(String(d.phone).replace(/[^+\d]/g, ''))}">Call</a>` : '';
+  const dir = `<a class="btn sm" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${d.lat},${d.lng}">${icon('pin')}Directions</a>`;
+  const book = d.userId && d.available ? `<button class="btn pri sm" onclick="bookDoc('${esc(d.id)}')">Book visit</button>` : '';
+  return `<div class="doc-card">${avatar(d.name)}<div class="grow"><b>${esc(d.name)}</b> ${d.available ? pill('active').replace('Active', 'Available') : '<span class="pill warn">Not available</span>'}
+    <div class="meta">${esc(d.specialization)} · ${esc(d.hospital || '')}</div>${compact ? '' : `<div class="meta">${esc(d.address || '')}${d.hours ? ' · Hours ' + esc(d.hours) : ''}</div>`}
+    <div class="acts">${book}${tel}${dir}</div></div><div class="dist">${fmtDist(d.distanceKm)}<small>away</small></div></div>`;
+}
+
+async function doctorsPage(root) {
+  if (dMap) { dMap.remove(); dMap = null; dLayer = null; }
+  const sp = (await apiFetch('/doctors/specializations')).specializations;
+  root.innerHTML = `<div class="card"><div class="card-h"><h2>Find a doctor</h2><p id="dWhere"></p></div>
+    <div class="filters"><button class="btn sm" id="dLocBtn" type="button">${icon('pin')}Use my location</button>
+      <select id="dSpec" aria-label="Speciality"><option value="">All specialities</option>${sp.map((x) => `<option>${esc(x)}</option>`).join('')}</select>
+      <label class="chk"><input type="checkbox" id="dAvail" checked> Available now</label></div>
+    <div class="map" id="dmap"></div></div>
+    <div class="card"><div class="card-h"><h2>Campus and network doctors</h2><p>Nearest first</p></div><div id="dList"><div class="skel"></div></div></div>
+    <div class="card"><div class="card-h"><h2>Clinics and hospitals around you</h2><p>Live from OpenStreetMap</p></div><div id="dPlaces"><div class="skel"></div></div></div>`;
+  $('#dLocBtn').onclick = locate;
+  $('#dSpec').onchange = $('#dAvail').onchange = loadDoctors;
+  if (!dLoc && navigator.permissions) navigator.permissions.query({ name: 'geolocation' }).then((r) => { if (r.state === 'granted') locate(); }).catch(() => {});
+  loadDoctors();
+}
+
+function locate() {
+  if (!navigator.geolocation) return toast('This browser cannot share your location.', 'error');
+  const b = $('#dLocBtn'); if (b) b.disabled = true;
+  navigator.geolocation.getCurrentPosition(
+    (g) => { dLoc = { lat: g.coords.latitude, lng: g.coords.longitude }; if (b) b.disabled = false; loadDoctors(); },
+    () => { if (b) b.disabled = false; toast('Location was blocked. Showing distances from campus.', 'info'); }, { timeout: 6000 });
+}
+
+async function loadDoctors() {
+  if (!$('#dList')) return;
+  const seq = ++dSeq, q = new URLSearchParams();
+  if (dLoc) { q.set('lat', dLoc.lat); q.set('lng', dLoc.lng); }
+  if ($('#dSpec').value) q.set('specialization', $('#dSpec').value);
+  if ($('#dAvail').checked) q.set('availableOnly', '1');
+  let r;
+  try { r = await apiFetch('/doctors?' + q); } catch (e) { if (seq === dSeq && $('#dList')) $('#dList').innerHTML = empty('Could not load doctors', e.message); return; }
+  if (seq !== dSeq || !$('#dList')) return; // a newer filter change (or another page) took over
+  _docs = r.doctors;
+  $('#dWhere').textContent = r.origin.usingYourLocation ? 'Distances are from your current location.' : 'Distances are from campus. Tap "Use my location" for exact distances.';
+  $('#dList').innerHTML = _docs.length ? _docs.map((d) => docCard(d)).join('') : empty('No doctors match', $('#dAvail').checked ? 'Nobody is marked available right now. Untick "Available now" to see everyone.' : 'Try another speciality.');
+  drawDocMap(r.origin);
+  loadPlaces(r.origin, seq);
+}
+
+// The map is built once per visit; filter changes only swap the markers (rebuilding mid-animation crashes Leaflet).
+function drawDocMap(o) {
+  if (!window.L || !$('#dmap')) return;
+  if (!dMap || dMap.getContainer() !== $('#dmap')) {
+    dMap = L.map('dmap', { scrollWheelZoom: false }).setView([o.lat, o.lng], 14);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap contributors', maxZoom: 19 }).addTo(dMap);
+    dLayer = L.layerGroup().addTo(dMap);
+  }
+  dLayer.clearLayers();
+  L.circleMarker([o.lat, o.lng], { radius: 9, color: '#fff', weight: 3, fillColor: '#E5483A', fillOpacity: 1 }).addTo(dLayer).bindPopup(o.usingYourLocation ? '<b>You are here</b>' : '<b>Campus</b>');
+  const pts = [[o.lat, o.lng]];
+  _docs.forEach((d) => { L.circleMarker([d.lat, d.lng], { radius: 8, color: '#fff', weight: 2, fillColor: d.available ? '#17794D' : '#8a94a6', fillOpacity: 1 }).addTo(dLayer).bindPopup(`<b>${esc(d.name)}</b><br>${esc(d.specialization)}<br>${fmtDist(d.distanceKm)} · ${d.available ? 'Available' : 'Not available'}`); pts.push([d.lat, d.lng]); });
+  dMap.invalidateSize();
+  dMap.fitBounds(pts.slice(0, 4), { padding: [30, 30], maxZoom: 16, animate: false });
+}
+
+async function loadPlaces(o, seq) {
+  const box = $('#dPlaces'); if (!box) return;
+  const key = o.lat.toFixed(3) + ',' + o.lng.toFixed(3);
+  let r = dPlacesCache[key];
+  if (!r) {
+    try { r = await apiFetch(`/doctors/nearby-places?lat=${o.lat}&lng=${o.lng}&radius=5000`); } catch (e) { if (seq === dSeq && $('#dPlaces')) $('#dPlaces').innerHTML = empty('Could not load nearby clinics', e.message); return; }
+    if (r.available) dPlacesCache[key] = r; // don't cache a failed lookup, so the next filter change retries
+  }
+  if (seq !== dSeq || !$('#dPlaces')) return;
+  if (!r.available) { $('#dPlaces').innerHTML = empty('Live clinic lookup is unavailable', r.error || 'Try again in a moment.'); return; }
+  if (!r.places.length) { $('#dPlaces').innerHTML = empty('No clinics found within 5 km', 'OpenStreetMap has no listed clinics here. Use the campus doctors above.'); return; }
+  if (dMap && dLayer) r.places.forEach((p) => L.circleMarker([p.lat, p.lng], { radius: 6, color: '#fff', weight: 2, fillColor: '#2A73C4', fillOpacity: 1 }).addTo(dLayer).bindPopup(`<b>${esc(p.name)}</b><br>${esc(label(p.kind))} · ${fmtDist(p.distanceKm)}`));
+  $('#dPlaces').innerHTML = r.places.map((p) => `<div class="doc-card">${avatar(p.name)}<div class="grow"><b>${esc(p.name)}</b> <span class="pill info">${esc(label(p.kind))}</span>${p.emergency ? ' <span class="pill bad">Emergency</span>' : ''}
+    <div class="meta">${esc(p.specialization ? label(p.specialization.split(';')[0]) + ' · ' : '')}${esc(p.address || 'Address not listed')}${p.openingHours ? ' · ' + esc(p.openingHours) : ''}</div>
+    <div class="acts">${p.phone ? `<a class="btn sm" href="tel:${esc(String(p.phone).split(';')[0].replace(/[^+\d]/g, ''))}">Call</a>` : ''}<a class="btn sm" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}">${icon('pin')}Directions</a></div></div><div class="dist">${fmtDist(p.distanceKm)}<small>away</small></div></div>`).join('');
+}
+
+function bookDoc(id) {
+  const d = _docs.find((x) => x.id === id); if (!d) return;
+  window._bookDoc = id;
+  modal('Book ' + d.name, `<form onsubmit="saveDocApt(event)"><p style="margin-top:0;color:var(--muted)">${esc(d.specialization)} · ${esc(d.hospital || '')}</p><div class="field"><label for="ar">Reason</label><textarea id="ar" rows="3" required placeholder="Fever since last night"></textarea></div>
+    <div class="field"><label for="at">Preferred time</label><input id="at" placeholder="Tomorrow morning"></div><button class="btn pri" type="submit">Request appointment</button></form>`);
+}
+async function saveDocApt(e) { e.preventDefault(); try { await post('/care/appointments', { reason: $('#ar').value, preferredTime: $('#at').value, doctorId: window._bookDoc }); closeModal(); toast('Request sent to the doctor', 'success'); Shell.go('health'); } catch (er) { toast(er.message, 'error'); } }

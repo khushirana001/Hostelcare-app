@@ -1,5 +1,6 @@
 const express = require('express');
-const { loadDB, saveDB, genId } = require('../db');
+const { loadDB, saveDB, genId, campus } = require('../db');
+const { publish } = require('../services/realtime');
 const { authenticate, requireRole } = require('../middleware/auth');
 
 const router = express.Router();
@@ -31,12 +32,18 @@ router.post('/', requireRole('student'), (req, res) => {
     humanReviewRequired: true,
     status: 'reported',
     location: { hostelName: profile.hostelName, roomNo: profile.roomNo, floor: profile.floor },
-    coordinates: coordinates || { lat: 28.5450, lng: 77.1926 },
+    coordinates: coordinates || campus(),
     timeline: [{ status: 'reported', at: new Date().toISOString() }],
     createdAt: new Date().toISOString()
   };
+  // Snapshot the student's medical card so responders see allergies / blood group immediately.
+  // It is only attached when the student has filled it in, and only staff roles can read emergencies.
+  const medical = {};
+  ['bloodGroup', 'allergies', 'conditions', 'medications', 'emergencyContactName', 'emergencyContactPhone'].forEach((k) => { if (profile[k]) medical[k] = profile[k]; });
+  if (Object.keys(medical).length) emergency.medical = medical;
   db.emergencies.push(emergency);
   saveDB(db);
+  publish('sos_new', { id: emergency.id, by: req.user.id, studentName: profile.name, type, priority: emergency.priority, hostelName: profile.hostelName, roomNo: profile.roomNo }, { roles: ['warden', 'doctor', 'admin'] });
   res.status(201).json({ emergency });
 });
 
@@ -75,6 +82,21 @@ router.patch('/:id', requireRole('warden', 'doctor'), (req, res) => {
   emergency.status = status;
   emergency.timeline.push({ status, at: new Date().toISOString(), by: req.user.role });
   saveDB(db);
+  publish('sos_update', { id: emergency.id, by: req.user.id, status, studentName: emergency.studentName }, { roles: ['warden', 'doctor', 'admin'], users: [emergency.studentId] });
+  res.json({ emergency });
+});
+
+// POST /api/emergency/:id/cancel - the student says "I'm safe" (false alarm). Staff are told straight away.
+router.post('/:id/cancel', requireRole('student'), (req, res) => {
+  const db = loadDB();
+  const emergency = db.emergencies.find((e) => e.id === req.params.id && e.studentId === req.user.id);
+  if (!emergency) return res.status(404).json({ error: 'Emergency not found.' });
+  if (emergency.status === 'resolved') return res.status(400).json({ error: 'This alert is already closed.' });
+  emergency.status = 'resolved';
+  emergency.cancelledByStudent = true;
+  emergency.timeline.push({ status: 'resolved', at: new Date().toISOString(), by: 'student', note: 'Student marked themselves safe' });
+  saveDB(db);
+  publish('sos_update', { id: emergency.id, by: req.user.id, status: 'resolved', cancelled: true, studentName: emergency.studentName }, { roles: ['warden', 'doctor', 'admin'], users: [emergency.studentId] });
   res.json({ emergency });
 });
 

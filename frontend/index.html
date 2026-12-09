@@ -2,28 +2,40 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>HostelCare - Portal</title>
-<script>
-  (function() {
-    const token = localStorage.getItem('hc_token');
-    const userStr = localStorage.getItem('hc_user');
-    if (token && userStr) {
-      try {
-        const user = JSON.parse(userStr);
-        if (user.role) {
-          window.location.replace('/pages/' + user.role + '-dashboard.html');
-          return;
-        }
-      } catch(e) {}
-    }
-    window.location.replace('/pages/login.html');
-  })();
-</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HostelCare · Campus care, connected</title>
+<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0A6F73"><link rel="apple-touch-icon" href="/icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/app.css"><link rel="stylesheet" href="/css/landing.css">
 </head>
 <body>
-  <div style="display:flex;align-items:center;justify-content:center;height:100vh;font-family:sans-serif;color:#5C707A">
-    Loading HostelCare...
-  </div>
+<script src="/js/api.js"></script>
+<script>
+  { const u = getCurrentUser(); if (u && getToken() && !location.search.includes('stay')) location.replace('/pages/' + u.role + '-dashboard.html'); }
+  const I = (n) => icon(n);
+  document.body.insertAdjacentHTML('beforeend', `
+  <header class="nav"><a class="brand" href="/"><span class="mark">${I('shield')}</span>HostelCare</a>
+    <a class="l" href="#features">Features</a><a class="l" href="#how">How SOS works</a><a class="l" href="#roles">Who it's for</a>
+    <button class="icon-btn" aria-label="Switch theme" onclick="toggleTheme()">${I('moon')}</button>
+    <a class="btn pri" href="/pages/login.html">Sign in</a></header>
+  <section class="h"><div>
+      <h1>Care, connected.</h1>
+      <p>One platform for hostel safety, student health and insurance. Students get help in seconds. Staff see everything that matters.</p>
+      <div class="row"><a class="btn w" href="/pages/login.html">Get started</a><a class="btn o" href="#how">See how SOS works</a></div></div>
+    <div class="mock" aria-hidden="true">
+      <div class="a"><span class="s">SOS</span><div><b>Room 214 · Injury</b><small>Reported just now</small></div></div>
+      <div class="a"><span class="ic">${I('users')}</span><div><b>Warden on the way</b><small>Block B · 2 min away</small></div></div>
+      <div class="a"><span class="ic">${I('stetho')}</span><div><b>Doctor notified</b><small>Campus Wellness Centre</small></div></div>
+      <div class="a" style="margin:0"><span class="ic">${I('shield')}</span><div><b>Insurance verified</b><small>Claim can start right away</small></div></div></div></section>
+  <section class="sec" id="features"><h2>Everything a hostel needs to look after its students</h2><p>Built around real situations: a fall at night, a student who feels low, a hospital bill.</p>
+    <div class="grid4">${[['alert', 'One-press SOS', 'Hold the button and your warden and doctor get your room and live location.'], ['heart', 'Daily check-ins', 'A one-tap mood check-in helps teachers and doctors notice who needs support.'], ['cal', 'Doctor appointments', 'Request a visit and see the confirmed time without a phone call.'], ['shield', 'Insurance and claims', 'Track every claim step by step and upload documents in one place.'], ['clip', 'Warden requests', 'Escorts, medical leave and outpasses approved from one queue.'], ['chart', 'Admin overview', 'Every student, warden, teacher and doctor with charts for the whole campus.']].map(([i, t, d]) => `<div class="f"><span class="ic">${I(i)}</span><h3>${t}</h3><p>${d}</p></div>`).join('')}</div></section>
+  <section class="sec alt" id="how"><h2>From SOS to resolved, nobody is left guessing</h2><p>Every alert moves through clear steps that students and staff can all see.</p>
+    <div class="flow"><div><b>Student presses SOS</b><span>Room, floor and GPS are sent.</span></div><div><b>Warden responds</b><span>A responder is assigned and on the way.</span></div><div><b>Doctor triages</b><span>Priority, hospital need, ambulance.</span></div><div><b>Resolved and recorded</b><span>The full timeline stays on record.</span></div></div></section>
+  <section class="sec" id="roles"><h2>One portal, five roles</h2><p>Everyone signs in at the same place and lands on a dashboard built for their job.</p>
+    <div class="grid4">${[['home', 'Students', 'SOS, check-ins, appointments, claims.'], ['alert', 'Wardens', 'Live emergencies and request approvals.'], ['users', 'Teachers', 'Wellbeing feed and concerns.'], ['stetho', 'Doctors', 'Triage, visits and claim review.'], ['chart', 'Admins', 'The complete campus directory.']].map(([i, t, d]) => `<div class="f"><span class="ic">${I(i)}</span><h3>${t}</h3><p>${d}</p></div>`).join('')}</div></section>
+  <section class="cta"><h2>Ready to look after your campus?</h2><p>Sign in with a demo account to explore every dashboard.</p><a class="btn w" style="background:#fff;color:#0B2545;border-color:#fff;padding:13px 24px;border-radius:12px;font-size:1rem" href="/pages/login.html">Sign in to HostelCare</a></section>
+  <footer class="ft"><span>© HostelCare</span><span>Secure campus access · Pro v3</span></footer>`);
+</script>
 </body>
 </html>

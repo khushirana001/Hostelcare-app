@@ -2,74 +2,44 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>HostelCare - Sign In & Sign Up</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/css/style.css">
-<link rel="stylesheet" href="/css/auth.css">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HostelCare · Sign in</title>
+<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0A6F73"><link rel="apple-touch-icon" href="/icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="/css/app.css"><link rel="stylesheet" href="/css/auth.css">
 </head>
 <body>
-
-<div class="auth-wrapper">
-  <div class="auth-card">
-    <div class="auth-logo">
-      <span class="brand-mark">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/></svg>
-      </span>
-      HostelCare
-    </div>
-    <p class="auth-sub" id="authSubText">Sign in to access your role dashboard.</p>
-
-    <!-- QUICK DEMO FILL BUTTONS -->
-    <div class="demo-box">
-      <span class="demo-title">⚡ Instant Demo Sign-In:</span>
-      <div class="demo-chips">
-        <button type="button" class="demo-chip" onclick="quickFill('student')">Student</button>
-        <button type="button" class="demo-chip" onclick="quickFill('warden')">Warden</button>
-        <button type="button" class="demo-chip" onclick="quickFill('teacher')">Teacher</button>
-        <button type="button" class="demo-chip" onclick="quickFill('doctor')">Doctor</button>
-        <button type="button" class="demo-chip" onclick="quickFill('admin')">Admin</button>
-      </div>
-    </div>
-
-    <!-- TABS -->
-    <div class="auth-tabs">
-      <button id="tabLoginBtn" class="auth-tab active" onclick="switchAuthTab('login')">Log In</button>
-      <button id="tabSignupBtn" class="auth-tab" onclick="switchAuthTab('signup')">Sign Up</button>
-    </div>
-
-    <!-- ROLE CHIPS -->
-    <label style="display:block;font-size:0.8rem;font-weight:700;color:var(--navy);margin-bottom:8px">Select Your Role</label>
-    <div class="role-grid" id="roleGrid"></div>
-
-    <!-- FORM -->
-    <form id="authForm" onsubmit="handleAuthSubmit(event)">
-      <div class="field">
-        <label for="emailInput">Email Address</label>
-        <input id="emailInput" type="email" placeholder="e.g. student@hostelcare.edu" required autocomplete="email">
-      </div>
-
-      <div class="field">
-        <label for="passwordInput">Password</label>
-        <input id="passwordInput" type="password" placeholder="At least 6 characters" required minlength="6" autocomplete="current-password">
-      </div>
-
-      <!-- SIGN UP PROFILE FIELDS CONTAINER -->
-      <div id="signupFields" style="display:none">
-        <hr style="border:none;border-top:1px solid var(--line);margin:18px 0 14px">
-        <h4 style="font-size:0.9rem;font-weight:800;color:var(--navy);margin-bottom:12px">Complete Profile Details</h4>
-        <div class="field-grid" id="profileFieldsGrid"></div>
-      </div>
-
-      <button type="submit" class="auth-btn" id="submitBtn">Log In</button>
+<div class="login">
+  <section class="hero">
+    <a class="brand" href="/"><span class="mark" id="logoMark"></span>HostelCare</a>
+    <h1>Care, connected.</h1>
+    <p id="heroSub">Pick your role to see what HostelCare does for you.</p>
+    <div class="roles" id="roles" role="tablist" aria-label="Choose your role"></div>
+    <div class="feat" id="feat"></div>
+    <div id="loginMap" aria-label="Campus map"></div>
+  </section>
+  <section class="auth" aria-labelledby="authTitle">
+    <button class="icon-btn top-r" aria-label="Switch theme" onclick="toggleTheme()" id="themeBtn"></button>
+    <div class="seg"><button id="tIn" class="on" onclick="mode('in')">Sign in</button><button id="tUp" onclick="mode('up')">Create account</button></div>
+    <span class="badge" id="badge">Student account</span>
+    <h2 id="authTitle">Welcome back</h2>
+    <div id="gWrap"><div id="gBtn"></div><button type="button" class="gfallback" id="gFallback" onclick="googleSetup()"><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>Continue with Google</button><div class="or"><span>or use your email</span></div></div>
+    <form id="f" onsubmit="submitAuth(event)" novalidate>
+      <div class="field"><label for="em">Email address</label><input id="em" type="email" autocomplete="email" required placeholder="you@college.edu"><small id="emHint" class="hint" role="status" hidden></small></div>
+      <div class="field"><label for="pw" class="lbl-row">Password<a href="#" id="forgot" onclick="forgot(event)">Forgot password?</a></label><div class="pw"><input id="pw" type="password" autocomplete="current-password" minlength="6" required placeholder="At least 6 characters"><button type="button" id="eye" aria-label="Show password" onclick="togglePw()"></button></div><small id="caps" class="hint" hidden>Caps Lock is on</small><div id="meter" class="meter" hidden><i></i><i></i><i></i><i></i><span id="meterTxt"></span></div></div>
+      <div id="extra" hidden><div class="two" id="pf"></div></div>
+      <div class="err" id="err" role="alert"></div>
+      <button class="btn pri auth-btn" id="go" type="submit">Sign in</button>
     </form>
-
-    <p class="auth-foot">HostelCare Node.js Express Backend (`http://localhost:5000`)</p>
-  </div>
+    <div class="demo"><span>Try a demo account:</span><button class="btn sm" type="button" onclick="demo()" id="demoBtn">Fill demo login</button></div>
+    <p class="fine">Secure campus access · <a href="/">Back to home</a> · Pro v4</p>
+  </section>
 </div>
-
 <script src="/js/api.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="/js/auth.js"></script>
 </body>
 </html>
